@@ -21,6 +21,12 @@ approximation; while the boiler heats hot water, the measured supply differs.
 
 Tooltips show only the series under the mouse.
 
+Prometheus adds the labels `instance` and, in Kubernetes, `pod` to the series it scrapes, so a restarted exporter
+writes new series. The queries merge them with `max without (instance, pod)` around each metric, before they join,
+sum or average them, so a time range across a restart or rollout shows every room and device once. The ViCare API
+panel uses `min(vicare_up)` instead, so a failing exporter isn't hidden by another one that works.
+`dashboards/dashboard_test.go` checks every query.
+
 Rooms and thermostats are shown with the names from `VICARE_ROOM_NAMES` and `VICARE_DEVICE_NAMES`; unmapped ones
 show as `room <id>` or their device ID. See [Names](configuration.md#names).
 

@@ -60,7 +60,12 @@ func TestCheckQuery(t *testing.T) {
 		{`max without (instance, pod) (vicare_trv_temperature_value_celsius)`, true},
 		{`label_replace(max without (instance, pod) (vicare_up), "a", "$1", "b", "(.*)")`, true},
 		{`max by (rooms_id) (vicare_rooms_sensors_temperature_value_celsius)`, true},
-		{`avg(vicare_heating_sensors_temperature_outside_value_celsius)`, true},
+		{`avg(max without (instance, pod) (vicare_heating_sensors_temperature_outside_value_celsius))`, true},
+		{`min(vicare_up)`, true},
+		{`max without (instance) (vicare_up)`, false},
+		{`avg(vicare_heating_sensors_temperature_outside_value_celsius)`, false},
+		{`max without (instance, pod) (sum without (instance) (vicare_device_up))`, false},
+		{`max without (instance, pod) (sum by (instance, pod) (vicare_device_up))`, true},
 		{`sum(max without (instance, pod) (vicare_device_up))`, true},
 		{`increase((max without (instance, pod) (vicare_heating_burners_statistics_starts))[1h:])`, true},
 		{`max without (instance, pod) (vicare_a) - on(rooms_id) max without (instance, pod) (vicare_b)`, true},
@@ -124,13 +129,15 @@ func perPodSeries(expr metricsql.Expr) (bool, error) {
 		if err != nil || !perPod {
 			return false, err
 		}
-		if !dropsPodLabels(e.Modifier) {
+		dropsInstance, dropsPod := drops(e.Modifier, "instance"), drops(e.Modifier, "pod")
+		// max and min keep the value of duplicate series; any other aggregation counts every copy.
+		if !slices.Contains([]string{"max", "min"}, e.Name) {
+			if dropsInstance || dropsPod {
+				return false, fmt.Errorf("%s counts the series of different exporter pods: merge them with max first", e.Name)
+			}
 			return true, nil
 		}
-		if !slices.Contains([]string{"max", "min", "avg"}, e.Name) {
-			return false, fmt.Errorf("%s adds up the series of different exporter pods: merge them with max first", e.Name)
-		}
-		return false, nil
+		return !dropsInstance || !dropsPod, nil
 	case *metricsql.BinaryOpExpr:
 		// An operation with a number keeps the series as they are.
 		if _, ok := e.Right.(*metricsql.NumberExpr); ok {
@@ -164,14 +171,15 @@ func anyPerPod(exprs []metricsql.Expr) (bool, error) {
 	return perPod, nil
 }
 
-func dropsPodLabels(m metricsql.ModifierExpr) bool {
+// drops reports whether an aggregation with modifier m removes the label.
+func drops(m metricsql.ModifierExpr, label string) bool {
 	switch m.Op {
 	case "":
 		return true
 	case "by":
-		return !slices.Contains(m.Args, "instance") && !slices.Contains(m.Args, "pod")
+		return !slices.Contains(m.Args, label)
 	case "without":
-		return slices.Contains(m.Args, "instance") && slices.Contains(m.Args, "pod")
+		return slices.Contains(m.Args, label)
 	}
 	return false
 }

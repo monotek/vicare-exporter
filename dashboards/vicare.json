@@ -553,7 +553,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "min(max without (instance, pod) (vicare_up))",
+          "expr": "min(vicare_up)",
           "legendFormat": "",
           "refId": "A",
           "instant": true,
